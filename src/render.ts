@@ -18,6 +18,7 @@ export async function renderCrop(app: App, file: TFile, source: CropSource): Pro
 	try {
 		if (pageIssue(source, doc.numPages)) throw new Error('Invalid source: page is beyond the page count.');
 		const page = await doc.getPage(source.page);
+		if (!Array.isArray(page.view) || page.view.length < 4 || !page.view.slice(0, 4).every(Number.isFinite)) throw new Error('Invalid source: page dimensions are unavailable.');
 		const [x1,y1,x2,y2] = source.rect as [number,number,number,number];
 		if (x1 < page.view[0]! || y1 < page.view[1]! || x2 > page.view[2]! || y2 > page.view[3]!) throw new Error('Invalid source: rectangle is outside the page.');
 		const viewport = page.getViewport({ scale: source.scale });
@@ -31,6 +32,6 @@ export async function renderCrop(app: App, file: TFile, source: CropSource): Pro
 		return { bytes: await blob.arrayBuffer(), bounds };
 	} finally {
 		if (canvas) { canvas.width = 0; canvas.height = 0; }
-		await doc.destroy();
+		await doc.destroy().catch(() => undefined);
 	}
 }

@@ -5,12 +5,13 @@ export const MAX_PIXELS = 16_000_000;
 export const MAX_SIDE = 8192;
 
 export function safePath(path: string): boolean {
-	return typeof path === 'string' && !!path && !/[:[\]#|\n\r\\]/.test(path) && !path.startsWith('/') && !path.split('/').some(p => p === '..' || p === '.' || !p);
+	return typeof path === 'string' && !!path && !/[:[\]#|\n\r\\\0]/.test(path) && !path.startsWith('/') && !path.split('/').some(p => p === '..' || p === '.' || !p);
 }
 
 /** Read a local PDF link. Page and rectangle are required. Coordinates are PDF points. */
 export function parseSource(text: string, defaultScale = 1): CropSource | null {
-	let s = text.trim();
+	if (typeof text !== 'string') return null;
+	let s = text.replace(/^\uFEFF/, '').trim();
 	const wiki = /^!?\[\[([^\]]+)\]\]$/.exec(s);
 	const md = /^!?\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))\)$/.exec(s);
 	if (wiki) s = wiki[1]!.split('|')[0]!;
@@ -31,6 +32,7 @@ export function parseSource(text: string, defaultScale = 1): CropSource | null {
 }
 
 export function validSource(s: CropSource): boolean {
+	if (!s || typeof s !== 'object') return false;
 	return safePath(s.path) && /\.pdf$/i.test(s.path) && Number.isInteger(s.page) && s.page >= 1 &&
 		Array.isArray(s.rect) && s.rect.length === 4 && s.rect.every(Number.isFinite) &&
 		s.rect[2]! > s.rect[0]! && s.rect[3]! > s.rect[1]! && Number.isFinite(s.scale) && s.scale >= 0.25 && s.scale <= 4;
@@ -38,8 +40,10 @@ export function validSource(s: CropSource): boolean {
 
 /** Transform four corners, then round out to pixel boundaries. */
 export function cropBounds(rect: number[], convert: (x: number, y: number) => number[]): Bounds {
+	if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) throw new Error('Invalid source: crop exceeds the canvas limit.');
 	const [x1, y1, x2, y2] = rect as [number, number, number, number];
 	const pts = [[x1,y1],[x1,y2],[x2,y1],[x2,y2]].map(([x,y]) => convert(x!,y!));
+	if (!pts.every(p => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))) throw new Error('Invalid source: crop exceeds the canvas limit.');
 	const x = Math.floor(Math.min(...pts.map(p => p[0]!)));
 	const y = Math.floor(Math.min(...pts.map(p => p[1]!)));
 	const width = Math.ceil(Math.max(...pts.map(p => p[0]!))) - x;
@@ -56,14 +60,21 @@ export function conflict(rows: CropRow[], image: string): boolean {
 	return rows.filter(r => r.image.normalize('NFC').toLowerCase() === image.normalize('NFC').toLowerCase()).length > 1;
 }
 export function changed(row: CropRow, stat: { mtime: number; size: number }): boolean {
+	if (!Number.isFinite(stat.mtime) || !Number.isFinite(stat.size)) return false;
 	return stat.mtime > row.sourceMtime || stat.size !== row.sourceSize;
 }
-export function inFolder(path: string, folder: string): boolean { return !folder || path.startsWith(folder + '/'); }
+export function inFolder(path: string, folder: string): boolean {
+	const f = folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+	const p = path.replace(/\\/g, '/').replace(/^\/+/, '');
+	return !f || p.startsWith(f + '/');
+}
 export function imageLinks(text: string): string[] {
+	if (typeof text !== 'string') return [];
+	const clean = text.startsWith('\uFEFF') ? text.slice(1) : text;
 	const out: string[] = [];
 	const re = /!\[\[([^\]]+)\]\]|!\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))\)/g;
-	for (const m of text.matchAll(re)) {
-		let path = (m[1] ?? m[2] ?? m[3] ?? '').split('|')[0]!;
+	for (const m of clean.matchAll(re)) {
+		let path = (m[1] ?? m[2] ?? m[3] ?? '').split('|')[0]!.trim();
 		if (!m[1]) { try { path = decodeURIComponent(path); } catch { continue; } }
 		if (/\.png$/i.test(path) && safePath(path)) out.push(path);
 	}
@@ -78,5 +89,5 @@ export function refreshIssue(rows: CropRow[], row: CropRow, sourceExists: boolea
 	return null;
 }
 export function pageIssue(source: CropSource, numPages: number): string | null {
-	return !validSource(source) || source.page > numPages ? 'Invalid source' : null;
+	return !validSource(source) || !Number.isInteger(numPages) || numPages < 1 || source.page > numPages ? 'Invalid source' : null;
 }

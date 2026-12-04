@@ -7,10 +7,11 @@ import { helloSettingItems } from './hello/settings';
 export interface PdfCropRefreshSettings { scale: number; folder: string }
 export const DEFAULT_SETTINGS: PdfCropRefreshSettings = { scale: 1, folder: 'PDF crops' };
 export function normalizeSettings(saved: Partial<PdfCropRefreshSettings> | null | undefined): PdfCropRefreshSettings {
-	const s = saved ?? {};
+	const s = saved && typeof saved === 'object' ? saved : {};
+	const folder = typeof s.folder === 'string' ? s.folder.trim() : '';
 	return {
 		scale: typeof s.scale === 'number' && Number.isFinite(s.scale) && s.scale >= 0.25 && s.scale <= 4 ? s.scale : 1,
-		folder: typeof s.folder === 'string' && safePath(s.folder) ? s.folder : DEFAULT_SETTINGS.folder,
+		folder: safePath(folder) ? folder : DEFAULT_SETTINGS.folder,
 	};
 }
 export class PdfCropRefreshSettingTab extends PluginSettingTab {

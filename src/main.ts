@@ -30,8 +30,8 @@ export default class PdfCropRefreshPlugin extends Plugin {
 		this.settingTab = new PdfCropRefreshSettingTab(this.app, this);
 		this.addSettingTab(this.settingTab);
 		this.register(pro.onChange(() => this.settingTab?.update()));
-		this.app.workspace.onLayoutReady(() => { void pro.refresh(); });
-		this.registerInterval(window.setInterval(() => { void pro.refresh(); }, 6 * 60 * 60 * 1000));
+		this.app.workspace.onLayoutReady(() => { if (!this.unloaded && this.pro === pro) void pro.refresh(); });
+		this.registerInterval(window.setInterval(() => { if (!this.unloaded && this.pro === pro) void pro.refresh(); }, 6 * 60 * 60 * 1000));
 		this.addCommand({ id: 'create-crop', name: 'Save selected PDF rectangle as PNG', editorCallback: (editor: Editor, ctx) => {
 			const note = ctx.file;
 			const path = note?.path;
@@ -62,7 +62,7 @@ export default class PdfCropRefreshPlugin extends Plugin {
 		} });
 		this.addCommand({ id: 'changed-sources', name: 'Report changed sources (pro)', callback: () => { if (this.requirePro()) this.showReport('Changed source PDFs (Pro)', this.changedSources()); } });
 	}
-	onunload(): void { this.unloaded = true; this.picker?.close(); this.picker = null; this.closeReport(); resetPro(); }
+	onunload(): void { this.unloaded = true; this.picker?.close(); this.picker = null; this.closeReport(); resetPro(); this.pro = null; this.settingTab = null; }
 	private assertLoaded(): void { if (this.unloaded) throw new Error('The plugin was unloaded.'); }
 	private assertFile(file: TFile, path: string, stat: { mtime: number; size: number }, kind: string): void {
 		if (file.path !== path || this.app.vault.getFileByPath(path) !== file || file.stat.mtime !== stat.mtime || file.stat.size !== stat.size) throw new Error(`${kind} changed during render. Run the command again.`);
@@ -104,7 +104,7 @@ export default class PdfCropRefreshPlugin extends Plugin {
 		this.assertFile(file, source.path, { mtime, size }, 'Source');
 		const folder = normalizePath(this.settings.folder);
 		let current = '';
-		for (const part of folder.split('/')) { this.assertLoaded(); current = normalizePath(current ? `${current}/${part}` : part); if (!this.app.vault.getAbstractFileByPath(current)) await this.app.vault.createFolder(current); }
+		for (const part of folder.split('/').filter(Boolean)) { this.assertLoaded(); current = normalizePath(current ? `${current}/${part}` : part); if (!this.app.vault.getAbstractFileByPath(current)) await this.app.vault.createFolder(current); }
 		const image = normalizePath(`${folder}/${file.basename}-p${source.page}-${crypto.randomUUID().slice(0, 8)}.png`);
 		const row: CropRow = { ...source, image, sourceMtime: mtime, sourceSize: size, renderedAt: Date.now() };
 		this.assertLoaded();
